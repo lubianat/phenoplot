@@ -53,6 +53,20 @@ const CATEGORY_CONFIG = [
 ];
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 const TWILIGHT_STOPS = [
   { t: 0, color: '#0d1b2a' },
@@ -64,14 +78,25 @@ const TWILIGHT_STOPS = [
 ];
 
 const SOLSTICE_STOPS = [
-  { t: 0, color: '#f97316' },
-  { t: 0.16, color: '#fdba74' },
-  { t: 0.33, color: '#22c55e' },
-  { t: 0.5, color: '#0ea5e9' },
-  { t: 0.66, color: '#22c55e' },
-  { t: 0.83, color: '#fb923c' },
-  { t: 1, color: '#f97316' },
+  { t: 0, color: '#f97316' }, // Jan - warm orange
+  { t: 0.12, color: '#f59e0b' }, // Feb - amber
+  { t: 0.24, color: '#fde047' }, // Mar/Apr - bright yellow
+  { t: 0.36, color: '#a3e635' }, // May - chartreuse pivot
+  { t: 0.5, color: '#22c55e' }, // Jun - fresh green (midpoint)
+  { t: 0.62, color: '#0ea5e9' }, // Jul - sky blue
+  { t: 0.74, color: '#2563eb' }, // Aug - indigo
+  { t: 0.86, color: '#7c3aed' }, // Sep - violet
+  { t: 0.94, color: '#db2777' }, // Oct/Nov - magenta/red
+  { t: 1, color: '#f97316' }, // Dec - loop back to orange
 ];
+
+const COLOR_PALETTES = [
+  { key: 'solstice', label: 'Solstice · circular', type: 'circular', stops: SOLSTICE_STOPS },
+  { key: 'twilight', label: 'Twilight · circular', type: 'circular', stops: TWILIGHT_STOPS },
+];
+
+const DEFAULT_PALETTE_KEY = 'solstice';
+let currentPaletteKey = DEFAULT_PALETTE_KEY;
 
 const mapStore = new Map();
 
@@ -87,8 +112,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const submitButton = form.querySelector('button[type="submit"]');
   const limitOverrideInput = document.getElementById('limit-override');
   const phenophaseInputs = Array.from(document.querySelectorAll('input[name="phenophase"]'));
+  const paletteSelect = document.getElementById('palette-select');
 
-  drawLegend();
+  setupPaletteSelect(paletteSelect);
+  populateMonthTicks();
+  refreshColorArtifacts();
 
   setupAutocomplete({
     input: speciesInput,
@@ -236,7 +264,7 @@ async function fetchObservations({ species, speciesId, placeId, phenology, maxRe
     per_page: PER_PAGE.toString(),
     order: 'desc',
     order_by: 'observed_on',
-    fields: 'id,geojson,observed_on_details',
+    fields: 'id,geojson,observed_on_details,observed_on,user,photos',
   });
 
   Object.entries(BASE_QUERY).forEach(([key, value]) => {
@@ -366,7 +394,21 @@ function toPoints(observations) {
 
     if (!id) return;
 
-    points.push({ id, lat, lon, doy });
+    const observerName = getObserverLabel(obs?.user);
+    const photoUrl = getPrimaryPhotoUrl(obs?.photos);
+    const fullDateLabel = formatFullDate(details, obs?.observed_on);
+    const url = buildObservationUrl(id);
+
+    points.push({
+      id,
+      lat,
+      lon,
+      doy,
+      observerName,
+      fullDateLabel,
+      photoUrl,
+      url,
+    });
   });
 
   return points;
@@ -388,6 +430,40 @@ function labelForDayOfYear(doy) {
   const day = date.getUTCDate();
   const monthLabel = MONTH_LABELS[monthIdx] ?? '???';
   return `${monthLabel} ${day}`;
+}
+
+function formatFullDate(details, fallback) {
+  const year = details?.year;
+  const month = details?.month;
+  const day = details?.day;
+  if (year && month && day) {
+    const monthName = MONTH_NAMES[month - 1] || MONTH_LABELS[month - 1] || 'Month';
+    return `${monthName} ${day}, ${year}`;
+  }
+  if (typeof fallback === 'string' && fallback.trim()) {
+    return fallback;
+  }
+  return 'Date unavailable';
+}
+
+function getObserverLabel(user) {
+  if (!user) return 'Unknown observer';
+  if (typeof user.name === 'string' && user.name.trim()) return user.name.trim();
+  if (typeof user.login === 'string' && user.login.trim()) return `@${user.login.trim()}`;
+  return 'Unknown observer';
+}
+
+function getPrimaryPhotoUrl(photos) {
+  if (!Array.isArray(photos) || !photos.length) return null;
+  const photo = photos.find((item) => item?.url) || photos[0];
+  const url = photo?.url;
+  if (!url) return null;
+  return url.replace('square', 'medium');
+}
+
+function buildObservationUrl(id) {
+  if (!id) return null;
+  return `https://www.inaturalist.org/observations/${id}`;
 }
 
 function computeBounds(points) {
@@ -478,7 +554,16 @@ function formatProgressMessage({ page, totalPages, fetched, totalExpected }) {
 }
 
 function getColorFn() {
-  return (doy) => gradientColor(SOLSTICE_STOPS, (doy - 1) / 366);
+  const palette = getCurrentPalette();
+  return (doy) => {
+    if (!Number.isFinite(doy)) return '#000';
+    const normalized = clamp((doy - 1) / 365, 0, 1);
+    return gradientColor(palette.stops, normalized);
+  };
+}
+
+function getCurrentPalette() {
+  return COLOR_PALETTES.find((palette) => palette.key === currentPaletteKey) || COLOR_PALETTES[0];
 }
 
 function drawLegend() {
@@ -520,6 +605,72 @@ function drawLegend() {
     ctx.lineTo(x, barY + barHeight + 8);
     ctx.stroke();
     ctx.fillText(month, x, barY + barHeight + 10);
+  });
+}
+
+function drawMiniLegends() {
+  const canvases = document.querySelectorAll('.map-legend__canvas');
+  canvases.forEach((canvas) => drawVerticalLegend(canvas));
+}
+
+function populateMonthTicks() {
+  const containers = document.querySelectorAll('[data-month-ticks]');
+  const divisor = Math.max(MONTH_LABELS.length - 1, 1);
+  containers.forEach((container) => {
+    if (container.dataset.populated === 'true') return;
+    container.dataset.populated = 'true';
+    MONTH_LABELS.forEach((month, idx) => {
+      const span = document.createElement('span');
+      span.textContent = month;
+      span.style.setProperty('--pos', (idx / divisor).toString());
+      if (idx === 0) span.dataset.edge = 'top';
+      else if (idx === MONTH_LABELS.length - 1) span.dataset.edge = 'bottom';
+      container.appendChild(span);
+    });
+  });
+}
+
+function drawVerticalLegend(canvas) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const width = canvas.width;
+  const height = canvas.height;
+  ctx.clearRect(0, 0, width, height);
+  const colorFn = getColorFn();
+  const span = Math.max(height - 1, 1);
+  for (let y = 0; y < height; y += 1) {
+    const fraction = 1 - y / span;
+    const doy = Math.round(fraction * 365) + 1;
+    ctx.fillStyle = colorFn(doy);
+    ctx.fillRect(0, y, width, 1);
+  }
+  ctx.strokeStyle = '#0f172a';
+  ctx.strokeRect(0.5, 0.5, width - 1, height - 1);
+}
+
+function setupPaletteSelect(selectEl) {
+  if (!selectEl) return;
+  selectEl.innerHTML = '';
+  COLOR_PALETTES.forEach((palette) => {
+    const option = document.createElement('option');
+    option.value = palette.key;
+    option.textContent = palette.label;
+    selectEl.appendChild(option);
+  });
+  selectEl.value = currentPaletteKey;
+  selectEl.addEventListener('change', (event) => {
+    const nextKey = event.target.value;
+    if (!nextKey || nextKey === currentPaletteKey) return;
+    currentPaletteKey = nextKey;
+    refreshColorArtifacts();
+  });
+}
+
+function refreshColorArtifacts() {
+  drawLegend();
+  drawMiniLegends();
+  mapStore.forEach((map) => {
+    map.renderMarkers();
   });
 }
 
@@ -610,6 +761,7 @@ class SimpleOSMMap {
     this.points = [];
     this.hitPoints = [];
     this.hoverPoint = null;
+    this.selectedPointId = null;
     this.tileElements = new Map();
     this.state = null;
 
@@ -625,6 +777,26 @@ class SimpleOSMMap {
     this.tooltip.className = 'map-tooltip';
     this.tooltip.dataset.visible = 'false';
     this.container.appendChild(this.tooltip);
+
+    this.popover = document.createElement('a');
+    this.popover.className = 'map-popover';
+    this.popover.target = '_blank';
+    this.popover.rel = 'noopener noreferrer';
+    this.popover.dataset.visible = 'false';
+    this.popover.tabIndex = -1;
+    this.popoverThumb = document.createElement('img');
+    this.popoverThumb.className = 'map-popover__thumb';
+    this.popoverThumb.alt = '';
+    this.popoverInfo = document.createElement('div');
+    this.popoverInfo.className = 'map-popover__info';
+    this.popoverObserver = document.createElement('div');
+    this.popoverObserver.className = 'map-popover__observer';
+    this.popoverDate = document.createElement('div');
+    this.popoverDate.className = 'map-popover__date';
+    this.popoverInfo.append(this.popoverObserver, this.popoverDate);
+    this.popover.append(this.popoverThumb, this.popoverInfo);
+    this.popover.addEventListener('pointerdown', (event) => event.stopPropagation());
+    this.container.appendChild(this.popover);
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.render());
@@ -731,6 +903,7 @@ class SimpleOSMMap {
   setPoints(points) {
     this.points = Array.isArray(points) ? points : [];
     this.hoverPoint = null;
+    this.clearSelection();
     if (this.tooltip) this.tooltip.dataset.visible = 'false';
     this.container.classList.remove('has-hover');
     this.renderMarkers();
@@ -739,6 +912,7 @@ class SimpleOSMMap {
   clear() {
     this.points = [];
     this.hoverPoint = null;
+    this.clearSelection();
     if (this.tooltip) this.tooltip.dataset.visible = 'false';
     this.container.classList.remove('has-hover');
     this.renderMarkers();
@@ -870,9 +1044,10 @@ class SimpleOSMMap {
       const y = projected.y - originY;
       if (x < -16 || y < -16 || x > width + 16 || y > height + 16) return;
       const isHover = this.hoverPoint && this.hoverPoint.id === point.id;
-      const radius = isHover ? 6 : 4;
+      const isSelected = this.selectedPointId && this.selectedPointId === point.id;
+      const radius = isHover || isSelected ? 6 : 4;
       ctx.save();
-      ctx.globalAlpha = isHover ? 1 : 0.65;
+      ctx.globalAlpha = isHover || isSelected ? 1 : 0.65;
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fillStyle = colorFn(point.doy);
@@ -881,15 +1056,21 @@ class SimpleOSMMap {
       ctx.lineWidth = isHover ? 1.2 : 0.7;
       ctx.strokeStyle = isHover ? 'rgba(15, 23, 42, 0.8)' : 'rgba(15, 23, 42, 0.35)';
       ctx.stroke();
+      if (isSelected && !isHover) {
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.stroke();
+      }
       if (isHover) {
         ctx.lineWidth = 2;
         ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
         ctx.stroke();
       }
       ctx.restore();
-      this.hitPoints.push({ x, y, id: point.id, doy: point.doy });
+      this.hitPoints.push({ x, y, id: point.id, doy: point.doy, point });
     });
     ctx.restore();
+    this.positionPopover();
   }
 
   handleTap(event) {
@@ -899,8 +1080,17 @@ class SimpleOSMMap {
     const y = event.clientY - rect.top;
     const target = this.hoverPoint ?? this.findClosestPoint(x, y, 12);
     if (target?.id) {
-      const url = `https://www.inaturalist.org/observations/${target.id}`;
-      window.open(url, '_blank', 'noopener');
+      const changed = this.selectedPointId !== target.id;
+      this.selectedPointId = target.id;
+      this.updatePopoverFromHit(target);
+      if (changed) {
+        this.renderMarkers();
+      } else {
+        this.positionPopover();
+      }
+    } else if (this.selectedPointId) {
+      this.clearSelection();
+      this.renderMarkers();
     }
   }
 
@@ -941,6 +1131,63 @@ class SimpleOSMMap {
       this.tooltip.dataset.visible = 'false';
     }
     this.container.classList.remove('has-hover');
+  }
+
+  updatePopoverFromHit(hitPoint) {
+    if (!this.popover || !hitPoint) return;
+    const { x, y, point } = hitPoint;
+    const href = point?.url || buildObservationUrl(point?.id);
+    if (href) {
+      this.popover.href = href;
+    } else {
+      this.popover.removeAttribute('href');
+    }
+    if (this.popoverThumb) {
+      if (point?.photoUrl) {
+        this.popoverThumb.hidden = false;
+        if (this.popoverThumb.src !== point.photoUrl) {
+          this.popoverThumb.src = point.photoUrl;
+        }
+      } else {
+        this.popoverThumb.hidden = true;
+        this.popoverThumb.removeAttribute('src');
+      }
+    }
+    if (this.popoverObserver) {
+      this.popoverObserver.textContent = point?.observerName || 'Unknown observer';
+    }
+    if (this.popoverDate) {
+      const dateText = point?.fullDateLabel || labelForDayOfYear(point?.doy);
+      this.popoverDate.textContent = dateText || 'Date unavailable';
+    }
+    this.popover.style.left = `${x}px`;
+    this.popover.style.top = `${y}px`;
+    this.popover.dataset.visible = 'true';
+  }
+
+  positionPopover() {
+    if (!this.popover) return;
+    if (!this.selectedPointId) {
+      this.hidePopover();
+      return;
+    }
+    const match = this.hitPoints.find((pt) => pt.id === this.selectedPointId);
+    if (!match) {
+      this.hidePopover();
+      return;
+    }
+    this.updatePopoverFromHit(match);
+  }
+
+  hidePopover() {
+    if (this.popover) {
+      this.popover.dataset.visible = 'false';
+    }
+  }
+
+  clearSelection() {
+    this.selectedPointId = null;
+    this.hidePopover();
   }
 
   findClosestPoint(x, y, threshold = 10) {

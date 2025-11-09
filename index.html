@@ -77,6 +77,12 @@
           </label>
         </fieldset>
 
+        <label class="palette-control">
+          Color palette
+          <select id="palette-select" name="palette"></select>
+          <small class="hint">Both palettes loop through the year; Solstice leans warm, Twilight leans cool.</small>
+        </label>
+
         <button type="submit">Plot observations</button>
       </form>
 
@@ -96,7 +102,15 @@
               <span id="count-all" class="count">—</span>
             </div>
           </div>
-          <div id="map-all" class="map" role="img" aria-label="Map for all observations"></div>
+          <div class="map-shell">
+            <div id="map-all" class="map" role="img" aria-label="Map for all observations"></div>
+            <div class="map-legend-rail" aria-hidden="true">
+              <div class="map-legend__track" data-legend-track>
+                <canvas class="map-legend__canvas" data-category="all" width="48" height="360"></canvas>
+                <div class="map-legend__ticks" data-month-ticks></div>
+              </div>
+            </div>
+          </div>
         </article>
 
         <article class="panel" data-category="flowering">
@@ -107,7 +121,15 @@
               <span id="count-flowering" class="count">—</span>
             </div>
           </div>
-          <div id="map-flowering" class="map" role="img" aria-label="Map for flowering observations"></div>
+          <div class="map-shell">
+            <div id="map-flowering" class="map" role="img" aria-label="Map for flowering observations"></div>
+            <div class="map-legend-rail" aria-hidden="true">
+              <div class="map-legend__track" data-legend-track>
+                <canvas class="map-legend__canvas" data-category="flowering" width="48" height="360"></canvas>
+                <div class="map-legend__ticks" data-month-ticks></div>
+              </div>
+            </div>
+          </div>
         </article>
 
         <article class="panel" data-category="fruiting">
@@ -118,7 +140,15 @@
               <span id="count-fruiting" class="count">—</span>
             </div>
           </div>
-          <div id="map-fruiting" class="map" role="img" aria-label="Map for fruiting observations"></div>
+          <div class="map-shell">
+            <div id="map-fruiting" class="map" role="img" aria-label="Map for fruiting observations"></div>
+            <div class="map-legend-rail" aria-hidden="true">
+              <div class="map-legend__track" data-legend-track>
+                <canvas class="map-legend__canvas" data-category="fruiting" width="48" height="360"></canvas>
+                <div class="map-legend__ticks" data-month-ticks></div>
+              </div>
+            </div>
+          </div>
         </article>
       </section>
 
