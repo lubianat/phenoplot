@@ -5,6 +5,11 @@ a species (optionally restricted to a place), and renders three quick maps: all
 observations, observations with flowers, and observations with fruits. Points are colored
 by day-of-year on one of three circular palettes so December blends back into January.
 
+> 🔧 **Svelte rebuild in progress**  
+> The `svelte-app/` directory now contains a Vite + Svelte scaffold for the next-generation
+> single-taxon explorer (Flowering → Fruiting → Any) along with shared constants/copy and
+> ready-to-run scripts (`dev`, `lint`, `test`, `build`, `preview`).
+
 ## Run it
 
 Just open `index.html` in any modern browser. For local testing you can also start a tiny
