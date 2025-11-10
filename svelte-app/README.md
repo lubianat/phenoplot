@@ -19,7 +19,7 @@ npm run build    # static production build
 npm run preview  # preview the production build locally
 ```
 
-> Requires Node 18.17+ (per `package.json` engines) for tooling like Vite, svelte-check, and Vitest.
+> Requires Node 18.17+ (per `package.json` engines) for tooling like Vite, svelte-check, and Vitest. A `.nvmrc` is provided at the repo root (`20.19.5`) so you can run `nvm use` to grab a compatible runtime quickly.
 
 ## Next up
 

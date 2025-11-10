@@ -68,7 +68,7 @@
         </button>
       {/if}
     </div>
-    <datalist id={speciesOptionsId} />
+    <datalist id={speciesOptionsId}></datalist>
     <p class="hint">
       Start typing ≥ {AUTOCOMPLETE_MIN_CHARS} letters to pull taxa from iNaturalist.
     </p>
@@ -86,7 +86,7 @@
       value={placeQuery}
       on:input={(event) => emit('placeinput', event.currentTarget.value)}
     />
-    <datalist id={placeOptionsId} />
+    <datalist id={placeOptionsId}></datalist>
   </label>
 
   <fieldset class="phenophase-toggle">

@@ -4,46 +4,18 @@
   import Panel from './lib/components/Panel.svelte';
   import StatusBar from './lib/components/StatusBar.svelte';
   import { HERO_COPY } from './lib/copy.js';
-  import {
-    COLOR_PALETTES,
-    IDENTIFY_URL_TEMPLATE,
-    MAX_RESULTS_LIMIT
-  } from './lib/constants.js';
+  import { DEFAULT_TAXON_ID, IDENTIFY_URL_TEMPLATE } from './lib/constants.js';
+  import { activePalette, appStore, viewSummary } from './lib/stores/appStore.js';
 
-  const selectedPalette = COLOR_PALETTES[0];
-  const defaultPhenophaseVisibility = {
-    flowering: true,
-    fruiting: true,
-    any: true
-  };
-
-  const placeholderPanels = [
-    {
-      key: 'flowering',
-      title: 'Flowering observations',
-      subtitle: 'Bloom reports on iNat',
-      count: 1284,
-      loadingText: 'Static placeholder data for now.'
-    },
-    {
-      key: 'fruiting',
-      title: 'Fruiting observations',
-      subtitle: 'Fruit/seed reports',
-      count: 742,
-      loadingText: 'Static placeholder data for now.'
-    },
-    {
-      key: 'any',
-      title: 'Any phenophase',
-      subtitle: 'All verifiable records',
-      count: 2000,
-      loadingText: 'Static placeholder data for now.'
-    }
-  ];
-
-  const curationLink = IDENTIFY_URL_TEMPLATE.replace('{taxon_id}', '58935');
-
-  const summary = `Showing Pyrostegia venusta in any place · up to ${MAX_RESULTS_LIMIT.toLocaleString()} observations per panel · Solstice palette.`;
+  $: filters = $appStore.filters;
+  $: panels = $appStore.panels;
+  $: status = $appStore.status;
+  $: palette = $activePalette;
+  $: summary = $viewSummary;
+  $: curationLink = IDENTIFY_URL_TEMPLATE.replace(
+    '{taxon_id}',
+    filters.taxonId || DEFAULT_TAXON_ID
+  );
 </script>
 
 <div class="app-shell">
@@ -53,28 +25,43 @@
   </header>
 
   <Controls
-    taxonQuery="Pyrostegia venusta"
-    maxResults={MAX_RESULTS_LIMIT}
-    phenophaseVisibility={defaultPhenophaseVisibility}
-    selectedPalette={selectedPalette.key}
-    statusMessage="Form wiring coming soon."
+    taxonQuery={filters.taxonQuery}
+    placeQuery={filters.placeQuery}
+    maxResults={filters.maxResults}
+    highVolumeEnabled={filters.highVolumeEnabled}
+    phenophaseVisibility={filters.phenophaseVisibility}
+    selectedPalette={filters.paletteKey}
+    submitting={status.phase === 'fetching'}
+    statusMessage={status.message}
+    on:taxoninput={(event) => appStore.setTaxonQuery(event.detail)}
+    on:placeinput={(event) => appStore.setPlaceQuery(event.detail)}
+    on:palettechange={(event) => appStore.setPalette(event.detail)}
+    on:maxchange={(event) => appStore.setMaxResults(event.detail)}
+    on:highvolumechange={(event) => appStore.setHighVolumeEnabled(event.detail)}
+    on:phenophasechange={(event) => appStore.setPhenophaseVisibility(event.detail)}
+    on:submit={() => appStore.submit()}
   >
     <a class="ghost-button" slot="curation" href={curationLink} target="_blank" rel="noreferrer">
       Review missing flower tags
     </a>
   </Controls>
 
-  <StatusBar statusMessage="Idle · waiting for filters." summary={summary} />
-  <Legend stops={selectedPalette.stops} />
+  <StatusBar
+    statusMessage={status.message}
+    summary={summary}
+    critical={status.phase === 'error'}
+  />
+  <Legend stops={palette.stops} />
 
   <div class="panels">
-    {#each placeholderPanels as panel (panel.key)}
+    {#each panels as panel (panel.key)}
       <Panel
         title={panel.title}
         subtitle={panel.subtitle}
         count={panel.count}
         loadingText={panel.loadingText}
-        legendStops={selectedPalette.stops}
+        legendStops={palette.stops}
+        hidden={!panel.isVisible}
       />
     {/each}
   </div>

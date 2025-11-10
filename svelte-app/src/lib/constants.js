@@ -61,3 +61,35 @@ export const COLOR_PALETTES = [
 
 export const IDENTIFY_URL_TEMPLATE =
   'https://www.inaturalist.org/observations/identify?taxon_id={taxon_id}&without_term_id=12&place_id=any';
+
+export const DEFAULT_TAXON_QUERY = 'Pyrostegia venusta';
+export const DEFAULT_TAXON_ID = '58935';
+export const DEFAULT_PALETTE_KEY = 'solstice';
+
+export const PANEL_CONFIG = [
+  {
+    key: 'flowering',
+    title: 'Flowering observations',
+    subtitle: 'Bloom reports on iNaturalist',
+    phenologyValue: PHENOLOGY_TERM_VALUES.flowering
+  },
+  {
+    key: 'fruiting',
+    title: 'Fruiting observations',
+    subtitle: 'Fruit/seed reports',
+    phenologyValue: PHENOLOGY_TERM_VALUES.fruiting
+  },
+  {
+    key: 'any',
+    title: 'Any phenophase',
+    subtitle: 'All verifiable records',
+    phenologyValue: null
+  }
+];
+
+export const PANEL_ORDER = PANEL_CONFIG.map((panel) => panel.key);
+export const DEFAULT_PHENOPHASE_VISIBILITY = {
+  flowering: true,
+  fruiting: true,
+  any: true
+};

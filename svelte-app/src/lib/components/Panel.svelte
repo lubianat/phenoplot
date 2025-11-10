@@ -13,7 +13,7 @@
   };
 </script>
 
-<section class="panel" aria-hidden={hidden}>
+<section class="panel" aria-hidden={hidden} data-hidden={hidden}>
   <header class="panel-header">
     <div>
       <p class="panel-kicker">{subtitle}</p>
@@ -61,6 +61,10 @@
     display: flex;
     flex-direction: column;
     gap: 0.9rem;
+  }
+
+  .panel[data-hidden='true'] {
+    display: none;
   }
 
   .panel-header {
