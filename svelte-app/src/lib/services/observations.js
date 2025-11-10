@@ -11,16 +11,16 @@ const observationCache = new Map();
 
 const buildParams = ({
   taxonId,
+  taxonName,
   placeId,
   phenologyValue,
-  maxResults = MAX_RESULTS_LIMIT,
   page = 1
 }) => {
+  /** @type {Record<string, any>} */
   const base = {
     ...BASE_QUERY,
     page,
     per_page: PER_PAGE,
-    taxon_id: taxonId || BASE_QUERY.taxon_id,
     order: 'desc',
     order_by: 'observed_on',
     term_id: phenologyValue ? PHENOLOGY_TERM_ID : undefined,
@@ -28,11 +28,21 @@ const buildParams = ({
     place_id: placeId || undefined
   };
 
+  if (taxonId) {
+    base.taxon_id = taxonId;
+  } else {
+    delete base.taxon_id;
+    if (taxonName) {
+      base.taxon_name = taxonName;
+    }
+  }
+
   return base;
 };
 
 const requestObservationPages = async ({
   taxonId,
+  taxonName,
   placeId,
   phenologyValue,
   maxResults,
@@ -45,7 +55,7 @@ const requestObservationPages = async ({
 
   while (collected.length < safeLimit) {
     const payload = await jsonFetch(API_URL, {
-      params: buildParams({ taxonId, placeId, phenologyValue, maxResults: safeLimit, page }),
+      params: buildParams({ taxonId, taxonName, placeId, phenologyValue, page }),
       signal
     });
     const pageResults = payload?.results ?? [];
@@ -65,6 +75,7 @@ const requestObservationPages = async ({
 export const fetchObservations = async (options) => {
   const key = JSON.stringify({
     taxonId: options.taxonId || BASE_QUERY.taxon_id,
+    taxonName: options.taxonName || '',
     placeId: options.placeId || '',
     phenologyValue: options.phenologyValue || '',
     maxResults: options.maxResults || MAX_RESULTS_LIMIT

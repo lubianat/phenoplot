@@ -1,12 +1,15 @@
 <script>
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, onDestroy } from 'svelte';
   import {
     AUTOCOMPLETE_MIN_CHARS,
+    AUTOCOMPLETE_DELAY,
     COLOR_PALETTES,
     EXTENDED_MAX_RESULTS_LIMIT,
     MAX_RESULTS_LIMIT,
     MIN_RESULTS_LIMIT
   } from '../constants.js';
+  import { placeAutocomplete, taxaAutocomplete } from '../services/autocomplete.js';
+  import { debounce } from '../utils/debounce.js';
 
   const dispatch = createEventDispatcher();
 
@@ -34,6 +37,10 @@
 
   const speciesOptionsId = 'species-options';
   const placeOptionsId = 'place-options';
+  let speciesSuggestions = [];
+  let placeSuggestions = [];
+  let speciesFetchTicket = 0;
+  let placeFetchTicket = 0;
 
   const emit = (type, detail) => dispatch(type, detail);
 
@@ -41,6 +48,77 @@
     event.preventDefault();
     emit('submit');
   };
+
+  const findSuggestion = (list, value) => {
+    const normalized = value?.trim().toLowerCase();
+    if (!normalized) return null;
+    return list.find((suggestion) => suggestion.value?.toLowerCase() === normalized) ?? null;
+  };
+
+  const speciesFetcher = debounce(async (value) => {
+    const query = value.trim();
+    if (query.length < AUTOCOMPLETE_MIN_CHARS) {
+      speciesSuggestions = [];
+      return;
+    }
+    const ticket = ++speciesFetchTicket;
+    try {
+      const suggestions = await taxaAutocomplete.fetchSuggestions(query);
+      if (ticket === speciesFetchTicket) {
+        speciesSuggestions = suggestions;
+      }
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        console.error(error);
+      }
+    }
+  }, AUTOCOMPLETE_DELAY);
+
+  const placeFetcher = debounce(async (value) => {
+    const query = value.trim();
+    if (query.length < AUTOCOMPLETE_MIN_CHARS) {
+      placeSuggestions = [];
+      return;
+    }
+    const ticket = ++placeFetchTicket;
+    try {
+      const suggestions = await placeAutocomplete.fetchSuggestions(query);
+      if (ticket === placeFetchTicket) {
+        placeSuggestions = suggestions;
+      }
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        console.error(error);
+      }
+    }
+  }, AUTOCOMPLETE_DELAY);
+
+  const handleTaxonInput = (event) => {
+    const value = event.currentTarget.value;
+    emit('taxoninput', value);
+    speciesFetcher(value);
+  };
+
+  const handlePlaceInput = (event) => {
+    const value = event.currentTarget.value;
+    emit('placeinput', value);
+    placeFetcher(value);
+  };
+
+  const finalizeTaxonMatch = () => {
+    const match = findSuggestion(speciesSuggestions, taxonQuery);
+    emit('taxonmatch', match);
+  };
+
+  const finalizePlaceMatch = () => {
+    const match = findSuggestion(placeSuggestions, placeQuery);
+    emit('placematch', match);
+  };
+
+  onDestroy(() => {
+    speciesFetcher.cancel?.();
+    placeFetcher.cancel?.();
+  });
 </script>
 
 <form class="controls" on:submit={handleSubmit}>
@@ -55,7 +133,9 @@
         autocomplete="off"
         list={speciesOptionsId}
         value={taxonQuery}
-        on:input={(event) => emit('taxoninput', event.currentTarget.value)}
+        on:input={handleTaxonInput}
+        on:change={finalizeTaxonMatch}
+        on:blur={finalizeTaxonMatch}
       />
       {#if showRandomizer}
         <button
@@ -68,7 +148,11 @@
         </button>
       {/if}
     </div>
-    <datalist id={speciesOptionsId}></datalist>
+    <datalist id={speciesOptionsId}>
+      {#each speciesSuggestions as suggestion, index}
+        <option value={suggestion.value} data-index={index}>{suggestion.label}</option>
+      {/each}
+    </datalist>
     <p class="hint">
       Start typing ≥ {AUTOCOMPLETE_MIN_CHARS} letters to pull taxa from iNaturalist.
     </p>
@@ -76,17 +160,23 @@
 
   <label>
     <span>Place filter</span>
-    <input
-      id="place"
-      name="place"
-      type="text"
-      placeholder="Optional — park, country, or iNat place"
-      autocomplete="off"
-      list={placeOptionsId}
-      value={placeQuery}
-      on:input={(event) => emit('placeinput', event.currentTarget.value)}
-    />
-    <datalist id={placeOptionsId}></datalist>
+      <input
+        id="place"
+        name="place"
+        type="text"
+        placeholder="Optional — park, country, or iNat place"
+        autocomplete="off"
+        list={placeOptionsId}
+        value={placeQuery}
+        on:input={handlePlaceInput}
+        on:change={finalizePlaceMatch}
+        on:blur={finalizePlaceMatch}
+      />
+    <datalist id={placeOptionsId}>
+      {#each placeSuggestions as suggestion, index}
+        <option value={suggestion.value} data-index={index}>{suggestion.label}</option>
+      {/each}
+    </datalist>
   </label>
 
   <fieldset class="phenophase-toggle">

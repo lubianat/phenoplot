@@ -5,7 +5,7 @@ import {
 } from '../constants.js';
 import { jsonFetch } from './http.js';
 
-const createAutocompleteService = (endpoint) => {
+const createAutocompleteService = (endpoint, mapResult) => {
   const cache = new Map();
   let inFlightController = null;
 
@@ -34,7 +34,7 @@ const createAutocompleteService = (endpoint) => {
         params: { q: sanitized, per_page: 8, order_by: 'observations_count' },
         signal: compositeSignal
       });
-      const suggestions = payload?.results ?? [];
+      const suggestions = (payload?.results ?? []).map(mapResult).filter(Boolean);
       cache.set(sanitized, suggestions);
       return suggestions;
     } finally {
@@ -67,5 +67,37 @@ const mergeSignals = (signalA, signalB) => {
   return controller.signal;
 };
 
-export const taxaAutocomplete = createAutocompleteService(TAXA_AUTOCOMPLETE_URL);
-export const placeAutocomplete = createAutocompleteService(PLACES_AUTOCOMPLETE_URL);
+const formatTaxonSuggestion = (taxon) => {
+  if (!taxon) return null;
+  const label = taxon.preferred_common_name
+    ? `${taxon.name} (${taxon.preferred_common_name})`
+    : taxon.name;
+  return {
+    id: taxon.id ? String(taxon.id) : '',
+    value: taxon.name || '',
+    label: label || taxon.name || '',
+    meta: {
+      rank: taxon.rank,
+      preferred_common_name: taxon.preferred_common_name ?? ''
+    }
+  };
+};
+
+const formatPlaceSuggestion = (place) => {
+  if (!place) return null;
+  const label = place.display_name || place.name || '';
+  return {
+    id: place.id ? String(place.id) : '',
+    value: label,
+    label,
+    meta: {
+      admin_level: place.admin_level
+    }
+  };
+};
+
+export const taxaAutocomplete = createAutocompleteService(TAXA_AUTOCOMPLETE_URL, formatTaxonSuggestion);
+export const placeAutocomplete = createAutocompleteService(
+  PLACES_AUTOCOMPLETE_URL,
+  formatPlaceSuggestion
+);

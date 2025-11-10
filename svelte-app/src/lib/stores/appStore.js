@@ -22,6 +22,15 @@ const buildInitialPanels = () =>
     isVisible: DEFAULT_PHENOPHASE_VISIBILITY[panel.key]
   }));
 
+const resolvePlaceId = (filters) => {
+  if (filters.placeId) return filters.placeId;
+  const candidate = filters.placeQuery?.trim();
+  if (candidate && /^\d+$/.test(candidate)) {
+    return candidate;
+  }
+  return '';
+};
+
 const createInitialState = () => ({
   filters: {
     taxonQuery: DEFAULT_TAXON_QUERY,
@@ -86,6 +95,7 @@ const createAppStore = () => {
       setStatus({ phase: 'error', message: 'Select at least one phenophase to continue.' });
       return;
     }
+    const placeId = resolvePlaceId(filters);
 
     if (activeFetchController) {
       activeFetchController.abort();
@@ -113,7 +123,8 @@ const createAppStore = () => {
       const promises = visiblePanels.map((panel) =>
         fetchObservations({
           taxonId: filters.taxonId,
-          placeId: filters.placeId,
+          taxonName: trimmedTaxon,
+          placeId,
           phenologyValue: panel.phenologyValue,
           maxResults: filters.maxResults,
           signal: controller.signal
@@ -175,6 +186,7 @@ const createAppStore = () => {
     setTaxonQuery: (value) =>
       setFilters((filters) => {
         filters.taxonQuery = value;
+        filters.taxonId = '';
       }),
     setTaxonId: (value) =>
       setFilters((filters) => {
@@ -183,6 +195,7 @@ const createAppStore = () => {
     setPlaceQuery: (value) =>
       setFilters((filters) => {
         filters.placeQuery = value;
+        filters.placeId = '';
       }),
     setPlaceId: (value) =>
       setFilters((filters) => {

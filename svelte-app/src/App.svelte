@@ -34,7 +34,9 @@
     submitting={status.phase === 'fetching'}
     statusMessage={status.message}
     on:taxoninput={(event) => appStore.setTaxonQuery(event.detail)}
+    on:taxonmatch={(event) => appStore.setTaxonId(event.detail?.id ?? '')}
     on:placeinput={(event) => appStore.setPlaceQuery(event.detail)}
+    on:placematch={(event) => appStore.setPlaceId(event.detail?.id ?? '')}
     on:palettechange={(event) => appStore.setPalette(event.detail)}
     on:maxchange={(event) => appStore.setMaxResults(event.detail)}
     on:highvolumechange={(event) => appStore.setHighVolumeEnabled(event.detail)}
