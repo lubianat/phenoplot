@@ -11,6 +11,7 @@ import {
   PANEL_CONFIG
 } from '../constants.js';
 import { fetchObservations } from '../services/observations.js';
+import { fetchRandomAngiospermSpecies } from '../services/taxa.js';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -52,7 +53,8 @@ const createInitialState = () => ({
     fruiting: null,
     any: null
   },
-  selection: null
+  selection: null,
+  randomizing: false
 });
 
 const createAppStore = () => {
@@ -80,6 +82,12 @@ const createAppStore = () => {
         ...state.status,
         ...status
       }
+    }));
+
+  const setRandomizing = (value) =>
+    update((state) => ({
+      ...state,
+      randomizing: value
     }));
 
   const submit = async () => {
@@ -232,6 +240,31 @@ const createAppStore = () => {
         }
         filters.phenophaseVisibility[key] = value;
       }),
+    randomizeTaxon: async () => {
+      const snapshot = get(store);
+      if (snapshot.randomizing) return;
+      setRandomizing(true);
+      setStatus({ phase: 'randomizing', message: 'Picking a random angiosperm…' });
+      try {
+        const taxon = await fetchRandomAngiospermSpecies();
+        setFilters((filters) => {
+          filters.taxonQuery = taxon.name || filters.taxonQuery;
+          filters.taxonId = taxon.id || '';
+        });
+        setStatus({
+          phase: 'ready',
+          message: `Random species selected: ${taxon.label || taxon.name || 'Unknown taxon'}.`
+        });
+      } catch (error) {
+        console.error(error);
+        setStatus({
+          phase: 'error',
+          message: error?.message || 'Unable to fetch a random angiosperm.'
+        });
+      } finally {
+        setRandomizing(false);
+      }
+    },
     submit
   };
 };

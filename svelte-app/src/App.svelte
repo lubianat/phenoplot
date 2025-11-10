@@ -12,6 +12,7 @@
   $: status = $appStore.status;
   $: palette = $activePalette;
   $: summary = $viewSummary;
+  $: randomizing = $appStore.randomizing;
   $: curationLink = IDENTIFY_URL_TEMPLATE.replace(
     '{taxon_id}',
     filters.taxonId || DEFAULT_TAXON_ID
@@ -33,6 +34,7 @@
     selectedPalette={filters.paletteKey}
     submitting={status.phase === 'fetching'}
     statusMessage={status.message}
+    disableRandomizer={randomizing || status.phase === 'fetching'}
     on:taxoninput={(event) => appStore.setTaxonQuery(event.detail)}
     on:taxonmatch={(event) => appStore.setTaxonId(event.detail?.id ?? '')}
     on:placeinput={(event) => appStore.setPlaceQuery(event.detail)}
@@ -41,6 +43,7 @@
     on:maxchange={(event) => appStore.setMaxResults(event.detail)}
     on:highvolumechange={(event) => appStore.setHighVolumeEnabled(event.detail)}
     on:phenophasechange={(event) => appStore.setPhenophaseVisibility(event.detail)}
+    on:randomize={() => appStore.randomizeTaxon()}
     on:submit={() => appStore.submit()}
   >
     <a class="ghost-button" slot="curation" href={curationLink} target="_blank" rel="noreferrer">

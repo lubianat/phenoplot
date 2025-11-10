@@ -26,6 +26,9 @@ export const BASE_QUERY = {
   include: 'taxon'
 };
 
+export const ANGIOSPERM_TAXON_ID = '47125';
+export const RANDOM_TAXA_PAGE_SIZE = 30;
+
 export const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export const COLOR_PALETTES = [
