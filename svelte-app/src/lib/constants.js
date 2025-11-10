@@ -12,6 +12,7 @@ export const AUTOCOMPLETE_DELAY = 250;
 export const AUTOCOMPLETE_MIN_CHARS = 2;
 export const DEFAULT_MAP_VIEW = { center: [0, 0], zoom: 2 };
 export const MAX_PARALLEL_PAGE_REQUESTS = 3;
+export const DEFAULT_RESULTS_LIMIT = 800;
 
 export const PHENOLOGY_TERM_ID = '12';
 export const PHENOLOGY_TERM_VALUES = {
@@ -30,6 +31,20 @@ export const ANGIOSPERM_TAXON_ID = '47125';
 export const RANDOM_TAXA_PAGE_SIZE = 30;
 
 export const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December'
+];
 
 export const COLOR_PALETTES = [
   {

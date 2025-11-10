@@ -3,6 +3,7 @@ import {
   COLOR_PALETTES,
   DEFAULT_PALETTE_KEY,
   DEFAULT_PHENOPHASE_VISIBILITY,
+  DEFAULT_RESULTS_LIMIT,
   DEFAULT_TAXON_ID,
   DEFAULT_TAXON_QUERY,
   EXTENDED_MAX_RESULTS_LIMIT,
@@ -39,7 +40,7 @@ const createInitialState = () => ({
     placeQuery: '',
     placeId: '',
     paletteKey: DEFAULT_PALETTE_KEY,
-    maxResults: MAX_RESULTS_LIMIT,
+    maxResults: DEFAULT_RESULTS_LIMIT,
     highVolumeEnabled: false,
     phenophaseVisibility: { ...DEFAULT_PHENOPHASE_VISIBILITY }
   },
@@ -83,6 +84,20 @@ const createAppStore = () => {
         ...status
       }
     }));
+
+  const cancelFetch = () => {
+    if (!activeFetchController) return;
+    activeFetchController.abort();
+    activeFetchController = null;
+    update((state) => ({
+      ...state,
+      status: { phase: 'idle', message: 'Fetch cancelled.' },
+      panels: state.panels.map((panel) => ({
+        ...panel,
+        loadingText: panel.isVisible ? 'Cancelled' : panel.loadingText
+      }))
+    }));
+  };
 
   const setRandomizing = (value) =>
     update((state) => ({
@@ -265,6 +280,7 @@ const createAppStore = () => {
         setRandomizing(false);
       }
     },
+    cancelFetch,
     submit
   };
 };

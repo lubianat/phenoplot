@@ -4,6 +4,7 @@
     AUTOCOMPLETE_MIN_CHARS,
     AUTOCOMPLETE_DELAY,
     COLOR_PALETTES,
+    DEFAULT_RESULTS_LIMIT,
     EXTENDED_MAX_RESULTS_LIMIT,
     MAX_RESULTS_LIMIT,
     MIN_RESULTS_LIMIT
@@ -17,7 +18,7 @@
   export let placeQuery = '';
   export let selectedPalette = COLOR_PALETTES[0].key;
   export let paletteOptions = COLOR_PALETTES;
-  export let maxResults = MAX_RESULTS_LIMIT;
+  export let maxResults = DEFAULT_RESULTS_LIMIT;
   export let highVolumeEnabled = false;
   export let phenophaseVisibility = {
     flowering: true,
@@ -28,6 +29,7 @@
   export let statusMessage = '';
   export let showRandomizer = true;
   export let disableRandomizer = false;
+  export let allowCancel = true;
 
   const phenophaseOptions = [
     { key: 'flowering', label: 'Flowering' },
@@ -222,7 +224,7 @@
       on:change={(event) => emit('maxchange', Number(event.currentTarget.value))}
     />
     <p class="hint">
-      Min {MIN_RESULTS_LIMIT}; default limit {MAX_RESULTS_LIMIT.toLocaleString()}.
+      Min {MIN_RESULTS_LIMIT}; default {DEFAULT_RESULTS_LIMIT.toLocaleString()} (max {MAX_RESULTS_LIMIT.toLocaleString()}).
       High-volume mode bumps to {EXTENDED_MAX_RESULTS_LIMIT.toLocaleString()}.
     </p>
   </label>
@@ -248,6 +250,11 @@
     <button type="submit" disabled={submitting}>
       {submitting ? 'Fetching…' : 'Render panels'}
     </button>
+    {#if submitting && allowCancel}
+      <button type="button" class="ghost-button cancel-button" on:click={() => emit('cancel')}>
+        Stop fetching
+      </button>
+    {/if}
     <p class="status-message">{statusMessage}</p>
   </div>
 </form>
@@ -361,6 +368,10 @@
     display: flex;
     flex-direction: column;
     gap: 0.3rem;
+  }
+
+  .cancel-button {
+    align-self: flex-start;
   }
 
   button[type='submit'] {
