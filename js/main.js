@@ -355,37 +355,41 @@ function drawLegend() {
 }
 
 function setupAutocomplete({ input, datalist, fetchSuggestions, onMatch }) {
-  if (!input || !datalist || typeof fetchSuggestions !== 'function') return;
-  let controller;
+  if (!input || typeof fetchSuggestions !== 'function') return;
+  let controller = null;
   let lastResults = [];
+  const supportsAbort = typeof AbortController !== 'undefined';
+  const fallbackPanel = createFallbackPanel(datalist || input);
 
-  const debouncedFetch = debounce(async (query) => {
-    if (controller) controller.abort();
-    controller = new AbortController();
-    try {
-      const items = await fetchSuggestions(query, controller.signal);
-      lastResults = items;
-      renderOptions(datalist, items);
-    } catch (error) {
-      if (error.name === 'AbortError') return;
-      console.error(error);
+  const hideFallbackPanel = () => {
+    if (fallbackPanel) fallbackPanel.hidden = true;
+  };
+
+  const showFallbackPanel = () => {
+    if (fallbackPanel && lastResults.length) {
+      fallbackPanel.hidden = false;
     }
-  }, AUTOCOMPLETE_DELAY);
+  };
 
-  input.addEventListener('input', (event) => {
-    if (onMatch) onMatch(null);
-    const value = event.target.value.trim();
-    if (value.length < AUTOCOMPLETE_MIN_CHARS) {
-      datalist.innerHTML = '';
-      lastResults = [];
+  const handleOutsidePointer = (event) => {
+    if (!fallbackPanel || fallbackPanel.hidden) return;
+    if (event.target === input || fallbackPanel.contains(event.target)) return;
+    hideFallbackPanel();
+  };
+
+  if (fallbackPanel) {
+    document.addEventListener('pointerdown', handleOutsidePointer);
+  }
+
+  const finalizeMatch = (forcedMatch = null) => {
+    if (!onMatch) return;
+    if (forcedMatch) {
+      onMatch(forcedMatch);
       return;
     }
-    debouncedFetch(value);
-  });
-
-  const finalizeMatch = () => {
-    if (!onMatch) return;
-    const option = Array.from(datalist.options).find((opt) => opt.value === input.value);
+    const option = datalist
+      ? Array.from(datalist.options).find((opt) => opt.value === input.value)
+      : null;
     const idx = option ? Number(option.dataset.index) : -1;
     const match =
       Number.isFinite(idx) && idx >= 0
@@ -394,8 +398,64 @@ function setupAutocomplete({ input, datalist, fetchSuggestions, onMatch }) {
     onMatch(match);
   };
 
-  input.addEventListener('change', finalizeMatch);
-  input.addEventListener('blur', finalizeMatch);
+  const handleSelect = (match) => {
+    if (!match) return;
+    input.value = match.value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    finalizeMatch(match);
+    hideFallbackPanel();
+  };
+
+  const updateSuggestions = (items) => {
+    lastResults = Array.isArray(items) ? items : [];
+    if (datalist) {
+      renderOptions(datalist, lastResults);
+    }
+    renderFallbackPanel(fallbackPanel, lastResults, handleSelect);
+    if (lastResults.length) {
+      showFallbackPanel();
+    } else {
+      hideFallbackPanel();
+    }
+  };
+
+  const debouncedFetch = debounce(async (query) => {
+    if (supportsAbort && controller) {
+      controller.abort();
+    }
+    controller = supportsAbort ? new AbortController() : null;
+    try {
+      const items = await fetchSuggestions(query, controller?.signal);
+      updateSuggestions(items);
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      console.error(error);
+    } finally {
+      controller = null;
+    }
+  }, AUTOCOMPLETE_DELAY);
+
+  input.addEventListener('input', (event) => {
+    if (onMatch) onMatch(null);
+    const value = event.target.value.trim();
+    if (value.length < AUTOCOMPLETE_MIN_CHARS) {
+      if (datalist) datalist.innerHTML = '';
+      lastResults = [];
+      hideFallbackPanel();
+      return;
+    }
+    debouncedFetch(value);
+  });
+
+  input.addEventListener('focus', () => {
+    showFallbackPanel();
+  });
+
+  input.addEventListener('change', () => finalizeMatch());
+  input.addEventListener('blur', () => {
+    finalizeMatch();
+    hideFallbackPanel();
+  });
 }
 
 function renderOptions(datalist, items) {
@@ -409,6 +469,45 @@ function renderOptions(datalist, items) {
     fragment.appendChild(option);
   });
   datalist.appendChild(fragment);
+}
+
+function createFallbackPanel(anchor) {
+  if (!anchor || !anchor.parentNode) return null;
+  const panel = document.createElement('div');
+  panel.className = 'autocomplete-panel';
+  panel.setAttribute('role', 'listbox');
+  panel.hidden = true;
+  anchor.insertAdjacentElement('afterend', panel);
+  return panel;
+}
+
+function renderFallbackPanel(panel, items, onSelect) {
+  if (!panel) return;
+  panel.innerHTML = '';
+  if (!items?.length) {
+    panel.hidden = true;
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  items.forEach((item, idx) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'autocomplete-item';
+    button.textContent = item.label || item.value;
+    button.dataset.index = String(idx);
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+    });
+    button.addEventListener('click', () => {
+      if (typeof onSelect === 'function') {
+        onSelect(item);
+      }
+    });
+    fragment.appendChild(button);
+  });
+  panel.appendChild(fragment);
+  panel.hidden = false;
+  panel.scrollTop = 0;
 }
 
 function applyPresetExample({ species, speciesId, placeId, placeLabel }) {
