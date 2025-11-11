@@ -4,6 +4,8 @@ Tiny single-page map that hits the public iNaturalist observations API, pulls tw
 side-by-side panels (flowering / fruiting), and colors each point by day-of-year on a
 single twilight-inspired circular palette.
 
+![Overview of the page for Jacaranda mimosifolia](image.png)
+
 ## Run it
 
 Open `index.html` in any modern browser. No build step, servers, or dependencies are
