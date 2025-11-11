@@ -362,8 +362,13 @@ function setupAutocomplete({ input, datalist, fetchSuggestions, onMatch }) {
   if (!input || typeof fetchSuggestions !== 'function') return;
   let controller = null;
   let lastResults = [];
+  let suppressFetch = false;
   const supportsAbort = typeof AbortController !== 'undefined';
   const fallbackPanel = createFallbackPanel(datalist || input);
+  if (datalist && input.hasAttribute('list')) {
+    input.removeAttribute('list');
+    datalist.setAttribute('data-detached', 'true');
+  }
 
   const hideFallbackPanel = () => {
     if (fallbackPanel) fallbackPanel.hidden = true;
@@ -404,10 +409,16 @@ function setupAutocomplete({ input, datalist, fetchSuggestions, onMatch }) {
 
   const handleSelect = (match) => {
     if (!match) return;
+    suppressFetch = true;
+    if (supportsAbort && controller) {
+      controller.abort();
+      controller = null;
+    }
+    lastResults = [];
+    hideFallbackPanel();
     input.value = match.value;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     finalizeMatch(match);
-    hideFallbackPanel();
   };
 
   const updateSuggestions = (items) => {
@@ -440,6 +451,10 @@ function setupAutocomplete({ input, datalist, fetchSuggestions, onMatch }) {
   }, AUTOCOMPLETE_DELAY);
 
   input.addEventListener('input', (event) => {
+    if (suppressFetch) {
+      suppressFetch = false;
+      return;
+    }
     if (onMatch) onMatch(null);
     const value = event.target.value.trim();
     if (value.length < AUTOCOMPLETE_MIN_CHARS) {
