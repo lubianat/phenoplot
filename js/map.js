@@ -21,10 +21,6 @@ export class SimpleMap {
     this.hoverPoint = null;
     this.selectedPointId = null;
     this.tileElements = new Map();
-    this.activePointers = new Map();
-    this.dragState = null;
-    this.pinchState = null;
-    this.pinchPreventTap = false;
     this.state = null;
     this.resizeObserver = null;
     this.resizeFrame = null;
@@ -71,82 +67,61 @@ export class SimpleMap {
   }
 
   bindEvents() {
+    let pointerId = null;
+    let dragStart = null;
+    let centerPxStart = null;
+    let pointerMoved = false;
+
     this.container.addEventListener('pointerdown', (event) => {
-      if (event.pointerType === 'mouse' && event.button !== 0) return;
-      this.container.setPointerCapture(event.pointerId);
-      this.activePointers.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });
-      if (this.activePointers.size === 1 && !this.pinchState) {
-        this.startDrag(event);
-      } else if (this.activePointers.size === 2) {
-        this.startPinch();
-      }
+      pointerId = event.pointerId;
+      dragStart = { x: event.clientX, y: event.clientY };
+      centerPxStart = projectPoint(this.center.lat, this.center.lon, this.zoom);
+      this.container.setPointerCapture(pointerId);
+      this.container.classList.add('is-panning');
       this.clearHover();
+      pointerMoved = false;
     });
 
     this.container.addEventListener('pointermove', (event) => {
-      if (this.activePointers.has(event.pointerId)) {
-        this.activePointers.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });
-      }
-
-      if (this.pinchState) {
-        this.handlePinchMove();
+      if (pointerId === event.pointerId && dragStart) {
+        const dx = event.clientX - dragStart.x;
+        const dy = event.clientY - dragStart.y;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) pointerMoved = true;
+        const newCenterPx = {
+          x: centerPxStart.x - dx,
+          y: centerPxStart.y - dy,
+        };
+        this.center = normalizeCenter(unprojectPoint(newCenterPx.x, newCenterPx.y, this.zoom));
+        this.render();
         return;
       }
-
-      if (this.dragState && event.pointerId === this.dragState.pointerId) {
-        this.handleDragMove(event);
-        return;
-      }
-
-      if (!this.activePointers.size) {
+      if (pointerId === null) {
         this.handleHover(event);
       }
     });
 
-    const handlePointerEnd = (event) => {
-      if (this.activePointers.has(event.pointerId)) {
-        this.activePointers.delete(event.pointerId);
-        try {
-          this.container.releasePointerCapture(event.pointerId);
-        } catch (error) {
-          /* no-op */
-        }
+    const endDrag = (event) => {
+      if (event.pointerId !== pointerId) return;
+      pointerId = null;
+      dragStart = null;
+      centerPxStart = null;
+      this.container.classList.remove('is-panning');
+      try {
+        this.container.releasePointerCapture(event.pointerId);
+      } catch (error) {
+        /* no-op */
       }
-
-      if (this.pinchState && this.activePointers.size < 2) {
-        this.endPinch();
-        if (this.activePointers.size === 1) {
-          this.resumeDragFromRemainingPointer();
-        }
-      }
-
-      if (this.dragState && event.pointerId === this.dragState.pointerId) {
-        const moved = this.dragState.moved;
-        this.dragState = null;
-        this.container.classList.remove('is-panning');
-        if (!moved && !this.pinchPreventTap) {
-          this.handleTap(event);
-        }
-      }
-
-      if (!this.activePointers.size) {
-        this.pinchPreventTap = false;
-        if (!this.pinchState) {
-          this.clearHover();
-        }
+      if (!pointerMoved) {
+        this.handleTap(event);
       }
     };
 
-    ['pointerup', 'pointercancel'].forEach((type) => {
-      this.container.addEventListener(type, handlePointerEnd);
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((type) => {
+      this.container.addEventListener(type, endDrag);
     });
 
-    this.container.addEventListener('pointerleave', (event) => {
-      if (this.activePointers.has(event.pointerId)) {
-        handlePointerEnd(event);
-      } else if (!this.activePointers.size) {
-        this.clearHover();
-      }
+    this.container.addEventListener('pointerout', () => {
+      if (!pointerId) this.clearHover();
     });
 
     this.container.addEventListener(
@@ -159,132 +134,25 @@ export class SimpleMap {
         const rect = this.container.getBoundingClientRect();
         const offsetX = event.clientX - rect.left;
         const offsetY = event.clientY - rect.top;
-        this.zoomAroundPoint(nextZoom, offsetX, offsetY);
+        const state = this.state || this.computeState();
+        const focusPoint = {
+          x: state.originX + offsetX,
+          y: state.originY + offsetY,
+        };
+        const focusLatLng = unprojectPoint(focusPoint.x, focusPoint.y, this.zoom);
+        this.zoom = nextZoom;
+        const focusPxNew = projectPoint(focusLatLng.lat, focusLatLng.lon, this.zoom);
+        const newOriginX = focusPxNew.x - offsetX;
+        const newOriginY = focusPxNew.y - offsetY;
+        const newCenterPx = {
+          x: newOriginX + state.width / 2,
+          y: newOriginY + state.height / 2,
+        };
+        this.center = normalizeCenter(unprojectPoint(newCenterPx.x, newCenterPx.y, this.zoom));
+        this.render();
       },
       { passive: false }
     );
-  }
-
-  startDrag(event) {
-    this.dragState = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      lastX: event.clientX,
-      lastY: event.clientY,
-      moved: false,
-    };
-    this.container.classList.add('is-panning');
-  }
-
-  handleDragMove(event) {
-    if (!this.dragState || event.pointerId !== this.dragState.pointerId) return;
-    const dx = event.clientX - this.dragState.lastX;
-    const dy = event.clientY - this.dragState.lastY;
-    if (!dx && !dy) return;
-    const totalDx = event.clientX - this.dragState.startX;
-    const totalDy = event.clientY - this.dragState.startY;
-    if (!this.dragState.moved && (Math.abs(totalDx) > 2 || Math.abs(totalDy) > 2)) {
-      this.dragState.moved = true;
-    }
-    this.dragState.lastX = event.clientX;
-    this.dragState.lastY = event.clientY;
-    this.panByPixels(dx, dy);
-  }
-
-  startPinch() {
-    const [first, second] = this.getPointerOffsets(2);
-    if (!first || !second) return;
-    const distance = Math.hypot(first.x - second.x, first.y - second.y);
-    if (!Number.isFinite(distance) || distance <= 0) return;
-    const midpoint = {
-      x: (first.x + second.x) / 2,
-      y: (first.y + second.y) / 2,
-    };
-    this.pinchState = {
-      startDistance: distance,
-      baseZoom: this.zoom,
-      lastMidpoint: midpoint,
-    };
-    this.pinchPreventTap = true;
-    this.dragState = null;
-    this.container.classList.remove('is-panning');
-  }
-
-  handlePinchMove() {
-    if (!this.pinchState || this.activePointers.size < 2) return;
-    const [first, second] = this.getPointerOffsets(2);
-    if (!first || !second) return;
-    const midpoint = {
-      x: (first.x + second.x) / 2,
-      y: (first.y + second.y) / 2,
-    };
-    const distance = Math.hypot(first.x - second.x, first.y - second.y);
-    if (!Number.isFinite(distance) || distance <= 0) return;
-
-    let needsRender = false;
-    const deltaX = midpoint.x - this.pinchState.lastMidpoint.x;
-    const deltaY = midpoint.y - this.pinchState.lastMidpoint.y;
-    if (Math.abs(deltaX) > 0.5 || Math.abs(deltaY) > 0.5) {
-      if (this.panByPixels(deltaX, deltaY, { skipRender: true })) {
-        needsRender = true;
-      }
-    }
-    this.pinchState.lastMidpoint = midpoint;
-
-    const distanceRatio = distance / this.pinchState.startDistance;
-    if (distanceRatio > 0) {
-      const deltaZoom = Math.log(distanceRatio) / Math.LN2;
-      const targetZoom = this.pinchState.baseZoom + deltaZoom;
-      const zoomChanged = this.zoomAroundPoint(targetZoom, midpoint.x, midpoint.y, {
-        skipRender: true,
-      });
-      if (zoomChanged) {
-        this.pinchState.baseZoom = this.zoom;
-        this.pinchState.startDistance = distance;
-        needsRender = true;
-      }
-    }
-
-    if (needsRender) {
-      this.render();
-    } else if (this.selectedPointId) {
-      this.positionPopover();
-    }
-  }
-
-  endPinch() {
-    if (!this.pinchState) return;
-    this.pinchState = null;
-  }
-
-  resumeDragFromRemainingPointer() {
-    if (this.activePointers.size !== 1) return;
-    const iterator = this.activePointers.entries().next();
-    if (iterator.done) return;
-    const [pointerId, pointer] = iterator.value;
-    this.dragState = {
-      pointerId,
-      startX: pointer.clientX,
-      startY: pointer.clientY,
-      lastX: pointer.clientX,
-      lastY: pointer.clientY,
-      moved: true,
-    };
-    this.container.classList.add('is-panning');
-  }
-
-  getPointerOffsets(limit = 2) {
-    const rect = this.container.getBoundingClientRect();
-    const positions = [];
-    for (const [, pointer] of this.activePointers) {
-      positions.push({
-        x: pointer.clientX - rect.left,
-        y: pointer.clientY - rect.top,
-      });
-      if (positions.length === limit) break;
-    }
-    return positions;
   }
 
   observeResize() {
@@ -369,44 +237,6 @@ export class SimpleMap {
     this.center = normalizeCenter(center);
     this.zoom = clamp(Math.round(zoom), this.minZoom, this.maxZoom);
     this.render();
-  }
-
-  panByPixels(dx, dy, { skipRender = false } = {}) {
-    if (!dx && !dy) return false;
-    const centerPx = projectPoint(this.center.lat, this.center.lon, this.zoom);
-    const newCenterPx = {
-      x: centerPx.x - dx,
-      y: centerPx.y - dy,
-    };
-    this.center = normalizeCenter(unprojectPoint(newCenterPx.x, newCenterPx.y, this.zoom));
-    if (!skipRender) {
-      this.render();
-    }
-    return true;
-  }
-
-  zoomAroundPoint(targetZoom, offsetX, offsetY, { skipRender = false } = {}) {
-    const nextZoom = clamp(Math.round(targetZoom), this.minZoom, this.maxZoom);
-    if (nextZoom === this.zoom) return false;
-    const state = this.state || this.computeState();
-    const focusPoint = {
-      x: state.originX + offsetX,
-      y: state.originY + offsetY,
-    };
-    const focusLatLng = unprojectPoint(focusPoint.x, focusPoint.y, this.zoom);
-    this.zoom = nextZoom;
-    const focusPxNew = projectPoint(focusLatLng.lat, focusLatLng.lon, this.zoom);
-    const newOriginX = focusPxNew.x - offsetX;
-    const newOriginY = focusPxNew.y - offsetY;
-    const newCenterPx = {
-      x: newOriginX + state.width / 2,
-      y: newOriginY + state.height / 2,
-    };
-    this.center = normalizeCenter(unprojectPoint(newCenterPx.x, newCenterPx.y, this.zoom));
-    if (!skipRender) {
-      this.render();
-    }
-    return true;
   }
 
   render() {

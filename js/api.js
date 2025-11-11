@@ -12,7 +12,14 @@ import { clamp } from './utils.js';
 
 const MAX_PARALLEL_REQUESTS = 10;
 
-export async function fetchObservations({ speciesId, placeId, phenology, maxResults, onProgress }) {
+export async function fetchObservations({
+  species,
+  speciesId,
+  placeId,
+  phenology,
+  maxResults,
+  onProgress,
+}) {
   const cappedMax = clamp(Math.floor(maxResults), 1, MAX_RESULTS_LIMIT);
   const baseParams = new URLSearchParams({
     per_page: PER_PAGE.toString(),
@@ -25,9 +32,10 @@ export async function fetchObservations({ speciesId, placeId, phenology, maxResu
     if (value != null && value !== '') baseParams.set(key, value);
   });
 
-  if (speciesId) {
-    baseParams.set('taxon_id', speciesId);
-  }
+  if (speciesId) baseParams.set('taxon_id', speciesId);
+  else baseParams.delete('taxon_id');
+  if (species) baseParams.set('taxon_name', species);
+  else baseParams.delete('taxon_name');
   if (placeId) baseParams.set('place_id', placeId);
   else baseParams.delete('place_id');
 

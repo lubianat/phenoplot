@@ -133,10 +133,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const activeCategories = getActiveCategories();
     const speciesId = speciesIdField?.value.trim();
-    if (!speciesId) {
-      setStatus(t('status.selectSpeciesSuggestion'), true);
-      return;
-    }
     const placeId = resolvePlaceId(placeIdField.value, placeInput.value);
     const requestedMax = Number(maxResultsField.value) || 800;
     const maxResults = clamp(requestedMax, MIN_RESULTS_LIMIT, MAX_RESULTS_LIMIT);
