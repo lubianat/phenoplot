@@ -1,27 +1,20 @@
-import { DEFAULT_MAP_VIEW } from '../constants.js';
-import { buildObservationUrl, labelForDayOfYear } from '../utils/observations.js';
+import { DEFAULT_MAP_VIEW } from './constants.js';
+import {
+  clamp,
+  clampLat,
+  normalizeLon,
+  colorForDay,
+  labelForDayOfYear,
+  buildObservationUrl,
+} from './utils.js';
 
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-
-const createColorFn = (stops = []) => {
-  const sampleStops = stops.length ? stops : [{ t: 0, color: '#2563eb' }];
-  return (doy) => {
-    if (!Number.isFinite(doy)) return '#111827';
-    const normalized = clamp((doy - 1) / 365, 0, 1);
-    return gradientColor(sampleStops, normalized);
-  };
-};
-
-export class SimpleOSMMap {
-  constructor(container, options = {}) {
+export class SimpleMap {
+  constructor(container) {
     this.container = container;
     this.tileSize = 256;
     this.minZoom = 1;
     this.maxZoom = 13;
-    this.center = {
-      lat: DEFAULT_MAP_VIEW.center[0],
-      lon: DEFAULT_MAP_VIEW.center[1]
-    };
+    this.center = toCenter(DEFAULT_MAP_VIEW.center);
     this.zoom = DEFAULT_MAP_VIEW.zoom;
     this.points = [];
     this.hitPoints = [];
@@ -29,8 +22,6 @@ export class SimpleOSMMap {
     this.selectedPointId = null;
     this.tileElements = new Map();
     this.state = null;
-    this.hasInteracted = false;
-    this.colorFn = createColorFn(options.colorStops);
 
     this.tileLayer = document.createElement('div');
     this.tileLayer.className = 'tile-layer';
@@ -67,41 +58,106 @@ export class SimpleOSMMap {
     this.popover.addEventListener('pointerdown', (event) => event.stopPropagation());
     this.container.appendChild(this.popover);
 
-    if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(() => this.render());
-      this.resizeObserver.observe(this.container);
-    } else if (typeof window !== 'undefined' && window.addEventListener) {
-      this.resizeHandler = () => this.render();
-      window.addEventListener('resize', this.resizeHandler);
-    }
-
-    this.initInteractions();
+    this.bindEvents();
     this.render();
   }
 
-  destroy() {
-    if (this.resizeObserver) {
-      this.resizeObserver.disconnect();
-    }
-    if (this.resizeHandler && typeof window !== 'undefined') {
-      window.removeEventListener('resize', this.resizeHandler);
-    }
-    this.clear();
-    this.container.innerHTML = '';
+  bindEvents() {
+    let pointerId = null;
+    let dragStart = null;
+    let centerPxStart = null;
+    let pointerMoved = false;
+
+    this.container.addEventListener('pointerdown', (event) => {
+      pointerId = event.pointerId;
+      dragStart = { x: event.clientX, y: event.clientY };
+      centerPxStart = projectPoint(this.center.lat, this.center.lon, this.zoom);
+      this.container.setPointerCapture(pointerId);
+      this.container.classList.add('is-panning');
+      this.clearHover();
+      pointerMoved = false;
+    });
+
+    this.container.addEventListener('pointermove', (event) => {
+      if (pointerId === event.pointerId && dragStart) {
+        const dx = event.clientX - dragStart.x;
+        const dy = event.clientY - dragStart.y;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) pointerMoved = true;
+        const newCenterPx = {
+          x: centerPxStart.x - dx,
+          y: centerPxStart.y - dy,
+        };
+        this.center = normalizeCenter(unprojectPoint(newCenterPx.x, newCenterPx.y, this.zoom));
+        this.render();
+        return;
+      }
+      if (pointerId === null) {
+        this.handleHover(event);
+      }
+    });
+
+    const endDrag = (event) => {
+      if (event.pointerId !== pointerId) return;
+      pointerId = null;
+      dragStart = null;
+      centerPxStart = null;
+      this.container.classList.remove('is-panning');
+      try {
+        this.container.releasePointerCapture(event.pointerId);
+      } catch (error) {
+        /* no-op */
+      }
+      if (!pointerMoved) {
+        this.handleTap(event);
+      }
+    };
+
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((type) => {
+      this.container.addEventListener(type, endDrag);
+    });
+
+    this.container.addEventListener('pointerout', () => {
+      if (!pointerId) this.clearHover();
+    });
+
+    this.container.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        const delta = Math.sign(event.deltaY);
+        const nextZoom = clamp(this.zoom - delta, this.minZoom, this.maxZoom);
+        if (nextZoom === this.zoom) return;
+        const rect = this.container.getBoundingClientRect();
+        const offsetX = event.clientX - rect.left;
+        const offsetY = event.clientY - rect.top;
+        const state = this.state || this.computeState();
+        const focusPoint = {
+          x: state.originX + offsetX,
+          y: state.originY + offsetY,
+        };
+        const focusLatLng = unprojectPoint(focusPoint.x, focusPoint.y, this.zoom);
+        this.zoom = nextZoom;
+        const focusPxNew = projectPoint(focusLatLng.lat, focusLatLng.lon, this.zoom);
+        const newOriginX = focusPxNew.x - offsetX;
+        const newOriginY = focusPxNew.y - offsetY;
+        const newCenterPx = {
+          x: newOriginX + state.width / 2,
+          y: newOriginY + state.height / 2,
+        };
+        this.center = normalizeCenter(unprojectPoint(newCenterPx.x, newCenterPx.y, this.zoom));
+        this.render();
+      },
+      { passive: false }
+    );
   }
 
-  setColorStops(stops = []) {
-    this.colorFn = createColorFn(stops);
-    this.renderMarkers();
-  }
-
-  setPoints(points = [], { fit = true } = {}) {
+  setPoints(points) {
     this.points = Array.isArray(points) ? points : [];
-    this.clearSelection();
-    if (fit) {
-      const bounds = computeBounds(this.points);
-      this.fitBounds(bounds);
-    }
+    this.hoverPoint = null;
+    this.selectedPointId = null;
+    this.hideTooltip();
+    this.hidePopover();
+    this.container.classList.remove('has-hover');
     this.render();
   }
 
@@ -109,24 +165,16 @@ export class SimpleOSMMap {
     this.points = [];
     this.hitPoints = [];
     this.hoverPoint = null;
-    this.clearSelection();
-    if (this.tooltip) this.tooltip.dataset.visible = 'false';
+    this.selectedPointId = null;
+    this.hideTooltip();
+    this.hidePopover();
     this.container.classList.remove('has-hover');
-    this.renderMarkers();
-  }
-
-  resetView() {
-    this.center = {
-      lat: DEFAULT_MAP_VIEW.center[0],
-      lon: DEFAULT_MAP_VIEW.center[1]
-    };
-    this.zoom = DEFAULT_MAP_VIEW.zoom;
     this.render();
   }
 
-  setView(center, zoom = this.zoom) {
-    this.center = normalizeCenter(center);
-    this.zoom = clamp(Math.round(zoom), this.minZoom, this.maxZoom);
+  resetView() {
+    this.center = toCenter(DEFAULT_MAP_VIEW.center);
+    this.zoom = DEFAULT_MAP_VIEW.zoom;
     this.render();
   }
 
@@ -159,80 +207,10 @@ export class SimpleOSMMap {
     this.setView({ lat: centerLat, lon: centerLon }, targetZoom);
   }
 
-  initInteractions() {
-    let pointerId = null;
-    let dragStart = null;
-    let centerPxStart = null;
-    let pointerMoved = false;
-
-    this.container.addEventListener('pointerdown', (event) => {
-      pointerId = event.pointerId;
-      dragStart = { x: event.clientX, y: event.clientY };
-      centerPxStart = projectPoint(this.center.lat, this.center.lon, this.zoom);
-      this.container.setPointerCapture(pointerId);
-      this.container.classList.add('is-panning');
-      this.clearHover();
-      pointerMoved = false;
-      this.hasInteracted = true;
-    });
-
-    this.container.addEventListener('pointermove', (event) => {
-      if (pointerId === null || event.pointerId !== pointerId || !dragStart) return;
-      const dx = event.clientX - dragStart.x;
-      const dy = event.clientY - dragStart.y;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) pointerMoved = true;
-      const newCenterPx = {
-        x: centerPxStart.x - dx,
-        y: centerPxStart.y - dy
-      };
-      this.center = normalizeCenter(unprojectPoint(newCenterPx.x, newCenterPx.y, this.zoom));
-      this.render();
-    });
-
-    const stopDrag = (event) => {
-      if (event.pointerId !== pointerId) return;
-      const wasPanning = pointerId !== null;
-      pointerId = null;
-      dragStart = null;
-      centerPxStart = null;
-      this.container.classList.remove('is-panning');
-      try {
-        this.container.releasePointerCapture(event.pointerId);
-      } catch {
-        /* noop */
-      }
-      if (!pointerMoved && wasPanning) {
-        this.handleTap(event);
-      }
-    };
-
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach((type) => {
-      this.container.addEventListener(type, stopDrag);
-    });
-
-    this.container.addEventListener('pointermove', (event) => {
-      if (pointerId !== null) return;
-      this.handleHover(event);
-    });
-
-    this.container.addEventListener('pointerout', () => {
-      if (pointerId === null) this.clearHover();
-    });
-
-    this.container.addEventListener(
-      'wheel',
-      (event) => {
-        event.preventDefault();
-        this.hasInteracted = true;
-        const delta = Math.sign(event.deltaY);
-        const newZoom = clamp(this.zoom - delta, this.minZoom, this.maxZoom);
-        if (newZoom !== this.zoom) {
-          this.zoom = newZoom;
-          this.render();
-        }
-      },
-      { passive: false }
-    );
+  setView(center, zoom = this.zoom) {
+    this.center = normalizeCenter(center);
+    this.zoom = clamp(Math.round(zoom), this.minZoom, this.maxZoom);
+    this.render();
   }
 
   render() {
@@ -310,7 +288,6 @@ export class SimpleOSMMap {
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
-    const colorFn = this.colorFn;
     this.points.forEach((point) => {
       const projected = projectPoint(point.lat, point.lon, this.zoom);
       const x = projected.x - originX;
@@ -323,7 +300,7 @@ export class SimpleOSMMap {
       ctx.globalAlpha = isHover || isSelected ? 1 : 0.65;
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = colorFn(point.doy);
+      ctx.fillStyle = colorForDay(point.doy);
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.lineWidth = isHover ? 1.2 : 0.7;
@@ -347,7 +324,11 @@ export class SimpleOSMMap {
   }
 
   handleTap(event) {
-    if (!this.hitPoints.length) return;
+    if (!this.hitPoints.length) {
+      this.selectedPointId = null;
+      this.hidePopover();
+      return;
+    }
     const rect = this.container.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
@@ -355,20 +336,24 @@ export class SimpleOSMMap {
     if (target?.id) {
       const changed = this.selectedPointId !== target.id;
       this.selectedPointId = target.id;
-      this.updatePopoverFromHit(target);
+      this.updatePopover(target);
       if (changed) {
         this.renderMarkers();
       } else {
         this.positionPopover();
       }
     } else if (this.selectedPointId) {
-      this.clearSelection();
+      this.selectedPointId = null;
+      this.hidePopover();
       this.renderMarkers();
     }
   }
 
   handleHover(event) {
-    if (!this.hitPoints.length) return;
+    if (!this.hitPoints.length) {
+      this.clearHover();
+      return;
+    }
     const rect = this.container.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
@@ -381,17 +366,23 @@ export class SimpleOSMMap {
       if (changed) {
         this.renderMarkers();
       }
-    } else if (this.hoverPoint) {
+    } else {
       this.clearHover();
     }
   }
 
-  updateTooltip(point) {
-    if (!this.tooltip || !point) return;
-    this.tooltip.style.left = `${point.x}px`;
-    this.tooltip.style.top = `${point.y}px`;
-    this.tooltip.textContent = labelForDayOfYear(point.doy);
+  updateTooltip(hitPoint) {
+    if (!this.tooltip || !hitPoint) return;
+    this.tooltip.style.left = `${hitPoint.x}px`;
+    this.tooltip.style.top = `${hitPoint.y}px`;
+    this.tooltip.textContent = labelForDayOfYear(hitPoint.doy);
     this.tooltip.dataset.visible = 'true';
+  }
+
+  hideTooltip() {
+    if (this.tooltip) {
+      this.tooltip.dataset.visible = 'false';
+    }
   }
 
   clearHover() {
@@ -400,14 +391,15 @@ export class SimpleOSMMap {
     if (hadHover) {
       this.renderMarkers();
     }
-    if (this.tooltip) {
-      this.tooltip.dataset.visible = 'false';
-    }
     this.container.classList.remove('has-hover');
+    this.hideTooltip();
   }
 
-  updatePopoverFromHit(hitPoint) {
-    if (!this.popover || !hitPoint) return;
+  updatePopover(hitPoint) {
+    if (!this.popover || !hitPoint) {
+      this.hidePopover();
+      return;
+    }
     const { x, y, point } = hitPoint;
     const href = point?.url || buildObservationUrl(point?.id);
     if (href) {
@@ -415,34 +407,30 @@ export class SimpleOSMMap {
     } else {
       this.popover.removeAttribute('href');
     }
-    if (this.popoverThumb) {
-      if (point?.photoUrl) {
-        this.popoverThumb.hidden = false;
-        if (this.popoverThumb.src !== point.photoUrl) {
-          this.popoverThumb.src = point.photoUrl;
-        }
-      } else {
-        this.popoverThumb.hidden = true;
-        this.popoverThumb.removeAttribute('src');
+    if (point?.photoUrl) {
+      this.popoverThumb.hidden = false;
+      if (this.popoverThumb.src !== point.photoUrl) {
+        this.popoverThumb.src = point.photoUrl;
       }
+    } else {
+      this.popoverThumb.hidden = true;
+      this.popoverThumb.removeAttribute('src');
     }
-    if (this.popoverObserver) {
-      this.popoverObserver.textContent = point?.observerName || 'Unknown observer';
-    }
-    if (this.popoverDate) {
-      const dateText = point?.fullDateLabel || labelForDayOfYear(point?.doy);
-      this.popoverDate.textContent = dateText || 'Date unavailable';
-    }
-    if (this.popoverTaxon) {
-      this.popoverTaxon.textContent = point?.taxonLabel || 'Unknown species';
-    }
+    this.popoverTaxon.textContent = point?.taxonLabel || 'Unknown species';
+    this.popoverObserver.textContent = point?.observerName || 'Unknown observer';
+    this.popoverDate.textContent = point?.fullDateLabel || labelForDayOfYear(point?.doy);
     this.popover.style.left = `${x}px`;
     this.popover.style.top = `${y}px`;
     this.popover.dataset.visible = 'true';
   }
 
+  hidePopover() {
+    if (this.popover) {
+      this.popover.dataset.visible = 'false';
+    }
+  }
+
   positionPopover() {
-    if (!this.popover) return;
     if (!this.selectedPointId) {
       this.hidePopover();
       return;
@@ -452,18 +440,7 @@ export class SimpleOSMMap {
       this.hidePopover();
       return;
     }
-    this.updatePopoverFromHit(match);
-  }
-
-  hidePopover() {
-    if (this.popover) {
-      this.popover.dataset.visible = 'false';
-    }
-  }
-
-  clearSelection() {
-    this.selectedPointId = null;
-    this.hidePopover();
+    this.updatePopover(match);
   }
 
   findClosestPoint(x, y, threshold = 10) {
@@ -482,7 +459,7 @@ export class SimpleOSMMap {
   }
 }
 
-const projectPoint = (lat, lon, zoom) => {
+function projectPoint(lat, lon, zoom) {
   const tileSize = 256;
   const scale = tileSize * 2 ** zoom;
   const boundedLat = clampLat(lat);
@@ -491,80 +468,25 @@ const projectPoint = (lat, lon, zoom) => {
   const x = ((lon + 180) / 360) * scale;
   const y = (0.5 - Math.log((1 + sinPhi) / (1 - sinPhi)) / (4 * Math.PI)) * scale;
   return { x, y };
-};
+}
 
-const unprojectPoint = (x, y, zoom) => {
+function unprojectPoint(x, y, zoom) {
   const tileSize = 256;
   const scale = tileSize * 2 ** zoom;
   const lon = (x / scale) * 360 - 180;
   const n = Math.PI - (2 * Math.PI * y) / scale;
   const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
   return { lat: clampLat(lat), lon: normalizeLon(lon) };
-};
+}
 
-const wrapTileIndex = (x, max) => ((x % max) + max) % max;
+function wrapTileIndex(x, max) {
+  return ((x % max) + max) % max;
+}
 
-const normalizeCenter = ({ lat = 0, lon = 0 }) => ({ lat: clampLat(lat), lon: normalizeLon(lon) });
+function normalizeCenter({ lat = 0, lon = 0 }) {
+  return { lat: clampLat(lat), lon: normalizeLon(lon) };
+}
 
-const normalizeLon = (lon) => ((lon + 540) % 360) - 180;
-
-const clampLat = (lat) => Math.max(-85, Math.min(85, lat));
-
-const computeBounds = (points = []) => {
-  if (!points.length) return null;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  let minLon = Infinity;
-  let maxLon = -Infinity;
-
-  points.forEach((point) => {
-    minLat = Math.min(minLat, point.lat);
-    maxLat = Math.max(maxLat, point.lat);
-    minLon = Math.min(minLon, point.lon);
-    maxLon = Math.max(maxLon, point.lon);
-  });
-
-  if (!Number.isFinite(minLat) || !Number.isFinite(minLon)) return null;
-  return {
-    minLat,
-    maxLat,
-    minLon,
-    maxLon
-  };
-};
-
-const gradientColor = (stops, t) => {
-  if (!stops.length) return '#000';
-  const normalized = ((t % 1) + 1) % 1;
-
-  for (let i = 0; i < stops.length - 1; i += 1) {
-    const start = stops[i];
-    const end = stops[i + 1];
-    if (normalized >= start.t && normalized <= end.t) {
-      const span = end.t - start.t || 1;
-      const localT = (normalized - start.t) / span;
-      return mixColors(start.color, end.color, localT);
-    }
-  }
-
-  return stops[stops.length - 1].color;
-};
-
-const mixColors = (a, b, t) => {
-  const start = hexToRgb(a);
-  const end = hexToRgb(b);
-  const r = Math.round(start.r + (end.r - start.r) * t);
-  const g = Math.round(start.g + (end.g - start.g) * t);
-  const bl = Math.round(start.b + (end.b - start.b) * t);
-  return `rgb(${r}, ${g}, ${bl})`;
-};
-
-const hexToRgb = (hex) => {
-  const clean = hex.replace('#', '');
-  const bigint = parseInt(clean, 16);
-  return {
-    r: (bigint >> 16) & 255,
-    g: (bigint >> 8) & 255,
-    b: bigint & 255
-  };
-};
+function toCenter([lat, lon]) {
+  return { lat: clampLat(lat), lon: normalizeLon(lon) };
+}

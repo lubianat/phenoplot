@@ -1,160 +1,175 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Phenoplot</title>
-    <link rel="stylesheet" href="styles.css" />
-  </head>
-  <body>
-    <main class="app">
-      <header>
-        <h1>Phenoplot</h1>
-        <p>
-          Plot iNaturalist observations for a species and compare all, flowering, and
-          fruiting records. Point colors encode the day-of-year on a circular scale, so
-          December wraps smoothly back to January.
-        </p>
-      </header>
 
-      <form id="controls" class="controls">
-        <label>
-          Species (scientific name)
-          <input
-            type="text"
-            id="species"
-            name="species"
-            required
-            placeholder="Pyrostegia venusta"
-            value="Pyrostegia venusta"
-            autocomplete="off"
-            list="species-options"
-          />
-          <input type="hidden" id="species-id" name="species-id" />
-          <datalist id="species-options"></datalist>
-        </label>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Phenoplot</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232563eb'/%3E%3Cpath d='M19 36c5-9 21-9 26 0' stroke='%23fff' stroke-width='6' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='32' cy='26' r='6' fill='%23fbbf24'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
 
-        <label>
-          Place (name or iNat place ID, optional)
-          <input
-            type="text"
-            id="place-input"
-            name="place-input"
-            placeholder="Start typing a place or enter an ID"
-            autocomplete="off"
-            list="place-options"
-          />
-          <input type="hidden" id="place-id" name="place-id" />
-          <datalist id="place-options"></datalist>
-        </label>
-
-        <label class="max-results-label">
-          Max observations per panel
-          <input type="number" id="max-results" name="max-results" value="800" min="50" max="2000" step="50" />
-          <small class="hint">
-            Default cap is 2,000 per phenophase. Enable the override to request more (slower).
-          </small>
-        </label>
-
-        <label class="checkbox-control">
-          <input type="checkbox" id="limit-override" name="limit-override" />
-          Allow high-volume mode (up to 10,000 per panel)
-        </label>
-
-        <fieldset class="phenophase-toggle">
-          <legend>Phenophases</legend>
-          <label>
-            <input type="checkbox" name="phenophase" value="all" checked />
-            Any / All
+<body class="bg-body-tertiary text-body">
+  <main class="app container py-4">
+    <header class="mb-3">
+      <div class="header-top">
+        <h1 class="fw-semibold">Phenoplot</h1>
+        <div class="language-switcher">
+          <label for="language-picker" class="form-label form-label-sm mb-1" data-i18n="language.label">
+            Language
           </label>
-          <label>
-            <input type="checkbox" name="phenophase" value="flowering" checked />
-            Flowering
-          </label>
-          <label>
-            <input type="checkbox" name="phenophase" value="fruiting" checked />
-            Fruiting
-          </label>
-        </fieldset>
+          <select id="language-picker" class="form-select form-select-sm">
+            <option value="auto" data-i18n="language.auto">Auto (browser)</option>
+            <option value="en" data-i18n="language.option.en">English</option>
+            <option value="de" data-i18n="language.option.de">Deutsch</option>
+            <option value="pt" data-i18n="language.option.pt">Português</option>
+            <option value="es" data-i18n="language.option.es">Español</option>
+            <option value="fr" data-i18n="language.option.fr">Français</option>
+          </select>
+        </div>
+      </div>
+      <p class="lead text-muted mb-0" data-i18n="app.description">
+        Plot iNaturalist observations by phenology. Compare flowering and fruiting records with a unified color scale
+        that loops around the calendar year.
+      </p>
+    </header>
 
-        <label class="palette-control">
-          Color palette
-          <select id="palette-select" name="palette"></select>
-          <small class="hint">Both palettes loop through the year; Solstice leans warm, Twilight leans cool.</small>
-        </label>
-
-        <button type="submit">Plot observations</button>
-      </form>
-
-      <p id="status" class="status" aria-live="polite"></p>
-
-      <section class="legend" aria-label="Color legend">
-        <canvas id="legend-canvas" width="640" height="80"></canvas>
-        <p>Colors represent the day-of-year and loop seamlessly around the calendar.</p>
-      </section>
-
-      <section class="panels" aria-live="polite">
-        <article class="panel" data-category="all">
-          <div class="panel-header">
-            <h3>All observations</h3>
-            <div class="panel-meta">
-              <span id="progress-all" class="progress-text" aria-live="polite"></span>
-              <span id="count-all" class="count">—</span>
-            </div>
+    <form id="controls" class="controls card shadow-sm border-0">
+      <div class="card-body">
+        <div class="row g-4 align-items-end">
+          <div class="col-md-6 col-lg-4">
+            <label for="species" class="form-label fw-semibold">
+              <span data-i18n="form.speciesLabel">Species (scientific name)</span>
+            </label>
+            <input type="text" id="species" name="species" class="form-control form-control-lg" required placeholder=""
+              autocomplete="off" list="species-options" />
+            <input type="hidden" id="species-id" name="species-id" />
+            <datalist id="species-options"></datalist>
+            <p class="form-text mb-0">
+              <span data-i18n="form.examples">Examples:</span>
+              <button type="button" class="link-examples" data-example-species="Pyrostegia venusta"
+                data-example-species-id="126634" data-i18n="examples.aria1" data-i18n-attr="aria-label"
+                aria-label="Example 1: Pyrostegia venusta">
+                1
+              </button>
+              ,
+              <button type="button" class="link-examples" data-example-species="Ceiba speciosa"
+                data-example-species-id="154290" data-i18n="examples.aria2" data-i18n-attr="aria-label"
+                aria-label="Example 2: Ceiba speciosa">
+                2
+              </button>
+              ,
+              <button type="button" class="link-examples" data-example-species="Jacaranda mimosifolia"
+                data-example-species-id="77541" data-i18n="examples.aria3" data-i18n-attr="aria-label"
+                aria-label="Example 3: Jacaranda mimosifolia">
+                3
+              </button>
+            </p>
           </div>
-          <div class="map-shell">
-            <div id="map-all" class="map" role="img" aria-label="Map for all observations"></div>
-            <div class="map-legend-rail" aria-hidden="true">
-              <div class="map-legend__track" data-legend-track>
-                <canvas class="map-legend__canvas" data-category="all" width="48" height="360"></canvas>
-                <div class="map-legend__ticks" data-month-ticks></div>
-              </div>
-            </div>
-          </div>
-        </article>
 
-        <article class="panel" data-category="flowering">
-          <div class="panel-header">
-            <h3>Flowering</h3>
-            <div class="panel-meta">
-              <span id="progress-flowering" class="progress-text" aria-live="polite"></span>
-              <span id="count-flowering" class="count">—</span>
-            </div>
+          <div class="col-md-6 col-lg-4">
+            <label for="place-input" class="form-label fw-semibold">
+              <span data-i18n="form.placeLabel">Place (name or iNat place ID, optional)</span>
+            </label>
+            <input type="text" id="place-input" name="place-input" class="form-control form-control-lg"
+              placeholder="Start typing a place or enter an ID" autocomplete="off" list="place-options" />
+            <input type="hidden" id="place-id" name="place-id" />
+            <datalist id="place-options"></datalist>
           </div>
-          <div class="map-shell">
-            <div id="map-flowering" class="map" role="img" aria-label="Map for flowering observations"></div>
-            <div class="map-legend-rail" aria-hidden="true">
-              <div class="map-legend__track" data-legend-track>
-                <canvas class="map-legend__canvas" data-category="flowering" width="48" height="360"></canvas>
-                <div class="map-legend__ticks" data-month-ticks></div>
-              </div>
-            </div>
-          </div>
-        </article>
 
-        <article class="panel" data-category="fruiting">
-          <div class="panel-header">
-            <h3>Fruiting</h3>
-            <div class="panel-meta">
-              <span id="progress-fruiting" class="progress-text" aria-live="polite"></span>
-              <span id="count-fruiting" class="count">—</span>
-            </div>
+          <div class="col-md-6 col-lg-4">
+            <label for="max-results" class="form-label fw-semibold">
+              <span data-i18n="form.maxLabel">Max observations per panel</span>
+            </label>
+            <input type="number" id="max-results" name="max-results" class="form-control form-control-lg" value="800"
+              min="50" max="2000" step="50" />
+            <div class="form-text" data-i18n="form.maxHint">Clamped between 50 and 2,000 observations.</div>
           </div>
-          <div class="map-shell">
-            <div id="map-fruiting" class="map" role="img" aria-label="Map for fruiting observations"></div>
-            <div class="map-legend-rail" aria-hidden="true">
-              <div class="map-legend__track" data-legend-track>
-                <canvas class="map-legend__canvas" data-category="fruiting" width="48" height="360"></canvas>
-                <div class="map-legend__ticks" data-month-ticks></div>
-              </div>
-            </div>
+
+          <div class="col-12 d-flex flex-column flex-md-row justify-content-md-end gap-3">
+            <button type="submit" class="btn btn-primary btn-lg px-4 w-100 w-md-auto" data-i18n="form.submit">
+              Plot observations
+            </button>
           </div>
-        </article>
-      </section>
+        </div>
+      </div>
+    </form>
 
-      <p class="attribution">Map data © OpenStreetMap contributors.</p>
-    </main>
+    <p id="status" class="status text-muted small mb-1" aria-live="polite"></p>
+    <p id="view-summary" class="view-summary fw-semibold" aria-live="polite"></p>
 
-    <script src="app.js"></script>
-  </body>
+    <section class="missing-summary card shadow-sm border-0" aria-live="polite">
+      <div class="missing-summary__label text-uppercase text-muted" data-i18n="missing.label">
+        Missing phenology records
+      </div>
+      <div class="missing-summary__value">
+        <span id="missing-count" class="missing-summary__count">—</span>
+        <a id="missing-link" class="btn btn-outline-primary btn-sm disabled" target="_blank" rel="noopener"
+          aria-disabled="true" data-i18n="missing.link">
+          View on iNat
+        </a>
+      </div>
+      <p id="missing-context" class="small text-muted mb-1"></p>
+      <p id="missing-hint" class="small text-muted mb-0" data-i18n="missing.hintIdle">
+        Select a species suggestion to enable this link.
+      </p>
+    </section>
+
+    <section class="legend card shadow-sm border-0" aria-label="Color legend">
+      <canvas id="legend-canvas" width="640" height="80"></canvas>
+      <p data-i18n="legend.caption">
+        Colors represent the day-of-year and loop seamlessly around the calendar.
+      </p>
+    </section>
+
+    <section class="panels" aria-live="polite">
+      <article class="panel" data-category="flowering">
+        <div class="panel-header">
+          <div class="panel-title">
+            <h3 data-i18n="panels.flowering">Flowering</h3>
+            <p id="species-label-flowering" class="panel-species" hidden></p>
+          </div>
+          <div class="panel-meta">
+            <span id="progress-flowering" class="progress-text" aria-live="polite"></span>
+            <span id="count-flowering" class="count">—</span>
+          </div>
+        </div>
+        <div class="map-shell">
+          <div id="map-flowering" class="map" role="img" aria-label="Map for flowering observations"></div>
+        </div>
+      </article>
+
+      <article class="panel" data-category="fruiting">
+        <div class="panel-header">
+          <div class="panel-title">
+            <h3 data-i18n="panels.fruiting">Fruiting</h3>
+            <p id="species-label-fruiting" class="panel-species" hidden></p>
+          </div>
+          <div class="panel-meta">
+            <span id="progress-fruiting" class="progress-text" aria-live="polite"></span>
+            <span id="count-fruiting" class="count">—</span>
+          </div>
+        </div>
+        <div class="map-shell">
+          <div id="map-fruiting" class="map" role="img" aria-label="Map for fruiting observations"></div>
+        </div>
+      </article>
+    </section>
+
+    <p class="attribution text-end text-muted small" data-i18n="attribution.osm">
+      Map data © OpenStreetMap contributors.
+    </p>
+    <footer class="site-footer">
+      <a href="https://github.com/lubianat/phenoplot" target="_blank" rel="noopener" data-i18n="footer.source">
+        Source code on GitHub
+      </a>
+    </footer>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+
 </html>
