@@ -22,6 +22,9 @@ export class SimpleMap {
     this.selectedPointId = null;
     this.tileElements = new Map();
     this.state = null;
+    this.resizeObserver = null;
+    this.resizeFrame = null;
+    this.handleWindowResize = () => this.requestRender();
 
     this.tileLayer = document.createElement('div');
     this.tileLayer.className = 'tile-layer';
@@ -60,6 +63,7 @@ export class SimpleMap {
 
     this.bindEvents();
     this.render();
+    this.observeResize();
   }
 
   bindEvents() {
@@ -149,6 +153,28 @@ export class SimpleMap {
       },
       { passive: false }
     );
+  }
+
+  observeResize() {
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.requestRender());
+      this.resizeObserver.observe(this.container);
+    } else if (typeof window !== 'undefined') {
+      window.addEventListener('resize', this.handleWindowResize);
+    }
+  }
+
+  requestRender() {
+    if (this.resizeFrame) return;
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame === 'undefined') {
+      this.resizeFrame = null;
+      this.render();
+      return;
+    }
+    this.resizeFrame = window.requestAnimationFrame(() => {
+      this.resizeFrame = null;
+      this.render();
+    });
   }
 
   setPoints(points) {
